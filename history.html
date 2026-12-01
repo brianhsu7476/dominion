@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拓荒牌庫・我的對局</title>
+<style>
+  :root { --bg: #efe8dc; --panel: #fffaf2; --text: #2b2620; --muted: #7a6f62; --border: #d8cbb6; --accent: #2f7d5b; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  h1 { margin: 0; font-size: 1.4rem; }
+  .box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .box h2 { margin: 0 0 8px; font-size: 1.1rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  td, th { padding: 4px 6px; border-bottom: 1px solid #eee; text-align: left; vertical-align: top; }
+  .muted { color: var(--muted); font-size: .85rem; }
+  a { color: var(--accent); }
+  .win { color: #1e7d32; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="grid-column:1/-1;display:flex;align-items:center;gap:12px"><h1>拓荒牌庫</h1><a href="index.html">← 回到遊戲</a></div>
+  <div class="box"><h2>排行榜</h2><div id="board" class="muted">載入中…</div></div>
+  <div class="box"><h2>我的對局</h2><div id="mine" class="muted">載入中…</div></div>
+</div>
+<script src="config.js"></script>
+<script src="logic.js"></script>
+<script>
+'use strict';
+const C = window.DOM.CARDS;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let auth = null;
+try { auth = JSON.parse(localStorage.getItem('dom-auth')); } catch { /* 無痕模式 */ }
+
+async function base() {
+  try { const r = await fetch('api/health', { cache: 'no-store' }); if (r.ok && (await r.json()).ok) return ''; } catch { /* 不是伺服器提供的網頁 */ }
+  let b = (window.DOM_API || '').trim();
+  if (b && !b.endsWith('/')) b += '/';
+  return b || null;
+}
+(async () => {
+  const B = await base();
+  if (B === null) { $('board').textContent = $('mine').textContent = '沒有設定對戰伺服器'; return; }
+  const get = async (p) => {
+    const r = await fetch(B + p, { headers: auth ? { Authorization: `Bearer ${auth.token}` } : {} });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    return j;
+  };
+  try {
+    const list = await get('api/leaderboard');
+    $('board').innerHTML = list.length ? `<table><tr><th>#</th><th>玩家</th><th>積分</th><th>勝／局</th></tr>${list.map((u, i) =>
+      `<tr><td>${i + 1}</td><td>${esc(u.name)}</td><td>${u.points}</td><td>${u.wins}／${u.games}</td></tr>`).join('')}</table>`
+      : '還沒有人得分';
+  } catch (e) { $('board').textContent = e.message; }
+  if (!auth) { $('mine').textContent = '登入後才看得到自己的對局'; return; }
+  try {
+    const { user, games } = await get('api/me/games');
+    const fmt = (iso) => new Date(iso).toLocaleString('zh-TW', { hour12: false }).slice(0, -3);
+    $('mine').innerHTML = `<div style="margin-bottom:6px">${esc(user.name)}：積分 <b>${user.points}</b>，${user.wins} 勝／${user.games} 局</div>` +
+      (games.length ? `<table><tr><th>時間</th><th>玩家</th><th>結果</th><th>積分</th></tr>${games.map((g) => {
+        const res = !g.finished ? '<span class="muted">進行中／未完成</span>'
+          : `<span class="${g.rank[g.seat] === 1 ? 'win' : ''}">第 ${g.rank[g.seat]} 名</span> <span class="muted">${g.vp.join(' : ')} 分</span>`;
+        return `<tr><td>${fmt(g.updatedAt)}</td><td>${g.players.map((n, i) => (i === g.seat ? `<b>${esc(n)}</b>` : esc(n))).join('、')}
+          ${g.kingdom ? `<div class="muted">${g.kingdom.map((k) => C[k] ? C[k].name : k).join('、')}</div>` : ''}</td>
+          <td>${res}</td><td>${g.points != null ? `+${g.points}` : `<span class="muted">${esc(g.unrated || '—')}</span>`}</td></tr>`;
+      }).join('')}</table>` : '還沒有對局');
+  } catch (e) { $('mine').textContent = e.message; }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+CLAUDE.md
+data/
+train/*.tmp
+train/train.log
+node_modules/
